@@ -1,4 +1,5 @@
 streamlit
 supabase
-colorama
-pytest
+pillow
+icalendar
+requests
