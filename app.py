@@ -1,12 +1,22 @@
-import streamlit as st
-import streamlit.components.v1 as components
+import calendar
+import hmac
+import io
+import json
+import logging
+import time
+import uuid
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import quote
-from datetime import date
-import calendar
-import uuid
 
+import requests
+import streamlit as st
+import streamlit.components.v1 as components
+from icalendar import Calendar
+from PIL import Image, ImageOps
 from supabase import create_client
+
+logger = logging.getLogger("vejini")
 
 
 # ==================================================
@@ -21,6 +31,8 @@ st.set_page_config(
 )
 
 BUCKET = "vejini-photos"
+IMAGE_EXTENSIONS = (".jpg", ".jpeg", ".png", ".webp")
+SITE_IMAGES = {"logo": "site/logo.png", "cover": "site/cover.jpg"}
 
 params = st.query_params
 page = params.get("page", "home")
@@ -47,21 +59,25 @@ def change_language(new_lang):
 
 # ==================================================
 # SUPABASE CONNECTION
+# Public pages read with the anon key (if configured),
+# only the admin panel writes with the service_role key.
 # ==================================================
 
 @st.cache_resource
-def get_supabase():
-    url = st.secrets["supabase"]["url"]
-    key = st.secrets["supabase"]["service_role_key"]
-    return create_client(url, key)
+def get_clients():
+    section = st.secrets["supabase"]
+    url = section["url"]
+    admin_key = section["service_role_key"]
+    public_key = section.get("anon_key", admin_key)
+    return create_client(url, public_key), create_client(url, admin_key)
 
 
 try:
-    supabase = get_supabase()
+    supabase_public, supabase_admin = get_clients()
     SUPABASE_READY = True
     SUPABASE_ERROR = None
 except Exception as error:
-    supabase = None
+    supabase_public = supabase_admin = None
     SUPABASE_READY = False
     SUPABASE_ERROR = str(error)
 
@@ -97,19 +113,32 @@ TEXT = {
         "delete": "წაშლა",
         "blocked": "დაკავებული დღეები",
         "select_date": "აირჩიეთ თარიღი",
-        "block": "დღის დაკავება",
-        "unblock": "დღის გათავისუფლება",
+        "select_range": "აირჩიეთ თარიღი ან პერიოდი",
+        "block": "დაკავება",
+        "unblock": "გათავისუფლება",
         "upload_hint": "აირჩიეთ ფოტო ასატვირთად",
         "no_photos": "ფოტოები ჯერ არ არის ატვირთული.",
         "admin_panel": "მართვის პანელი",
         "villa_calendar": "ვილას კალენდარი",
         "cottage_calendar": "კოტეჯის კალენდარი",
         "wrong_password": "პაროლი არასწორია.",
+        "locked": "ბევრი არასწორი ცდა. სცადეთ ერთ წუთში.",
         "supabase_missing": "Supabase-თან კავშირი ვერ დამყარდა. შეამოწმეთ Secrets.",
+        "calendar_error": "კალენდარი დროებით მიუწვდომელია. დაჯავშნის პლატფორმებზე შეამოწმეთ თარიღები.",
+        "calendar_note": "კალენდარი საინფორმაციოა. ზუსტი ხელმისაწვდომობა დაადასტურეთ დაჯავშნისას.",
         "month": "თვე",
         "year": "წელი",
         "available": "თავისუფალი",
-        "unavailable": "დაკავებული"
+        "unavailable": "დაკავებული",
+        "platform": "დაკავებული პლატფორმიდან",
+        "refresh_platforms": "პლატფორმების კალენდრის განახლება",
+        "move_first": "პირველად დაყენება",
+        "move_left": "უფრო ადრე",
+        "move_right": "უფრო გვიან",
+        "confirm_delete": "დადასტურება",
+        "cancel": "გაუქმება",
+        "days": "დღე",
+        "past_blocked": "წარსული დაკავებული დღეები"
     },
 
     "EN": {
@@ -138,19 +167,32 @@ TEXT = {
         "delete": "Delete",
         "blocked": "Unavailable dates",
         "select_date": "Select a date",
-        "block": "Block date",
-        "unblock": "Make date available",
+        "select_range": "Select a date or a date range",
+        "block": "Block",
+        "unblock": "Make available",
         "upload_hint": "Choose an image to upload",
         "no_photos": "No photos have been uploaded yet.",
         "admin_panel": "Admin Panel",
         "villa_calendar": "Villa Calendar",
         "cottage_calendar": "Wood Cabin Calendar",
         "wrong_password": "Incorrect password.",
+        "locked": "Too many wrong attempts. Try again in a minute.",
         "supabase_missing": "Could not connect to Supabase. Check Secrets.",
+        "calendar_error": "The calendar is temporarily unavailable. Please check dates on the booking platforms.",
+        "calendar_note": "The calendar is for guidance only. Final availability is confirmed when you book.",
         "month": "Month",
         "year": "Year",
         "available": "Available",
-        "unavailable": "Unavailable"
+        "unavailable": "Unavailable",
+        "platform": "Blocked by a booking platform",
+        "refresh_platforms": "Refresh platform calendars",
+        "move_first": "Set as first",
+        "move_left": "Move earlier",
+        "move_right": "Move later",
+        "confirm_delete": "Confirm",
+        "cancel": "Cancel",
+        "days": "days",
+        "past_blocked": "Past blocked days"
     }
 }
 
@@ -158,73 +200,149 @@ T = TEXT[lang]
 
 
 # ==================================================
-# SUPABASE PHOTO FUNCTIONS
+# FAQ DATA (faq.json)
 # ==================================================
+
+@st.cache_resource
+def load_faq():
+    path = Path(__file__).with_name("faq.json")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+# ==================================================
+# ERROR REPORTING
+# Errors are logged and kept so the admin panel can show them.
+# ==================================================
+
+def remember_error(context, error):
+    logger.error("%s: %s", context, error)
+    st.session_state["last_error"] = f"{context}: {error}"
+
+
+# ==================================================
+# IMAGES: PROCESSING, STORAGE, LISTING
+# ==================================================
+
+def prepare_image(uploaded_file, fmt="WEBP", max_side=1920):
+    """Resize and compress an uploaded image. Returns (bytes, content_type)."""
+    image = Image.open(uploaded_file)
+    image = ImageOps.exif_transpose(image)
+    image.thumbnail((max_side, max_side), Image.LANCZOS)
+
+    buffer = io.BytesIO()
+
+    if fmt == "PNG":
+        image.save(buffer, "PNG", optimize=True)
+        return buffer.getvalue(), "image/png"
+
+    if fmt == "JPEG":
+        if image.mode in ("RGBA", "LA", "P"):
+            image = image.convert("RGBA")
+            background = Image.new("RGB", image.size, (255, 255, 255))
+            background.paste(image, mask=image.split()[-1])
+            image = background
+        elif image.mode != "RGB":
+            image = image.convert("RGB")
+        image.save(buffer, "JPEG", quality=85, optimize=True, progressive=True)
+        return buffer.getvalue(), "image/jpeg"
+
+    if image.mode not in ("RGB", "RGBA"):
+        image = image.convert("RGB")
+    image.save(buffer, "WEBP", quality=82, method=6)
+    return buffer.getvalue(), "image/webp"
+
+
+def upload_image(storage_path, data, content_type):
+    supabase_admin.storage.from_(BUCKET).upload(
+        storage_path,
+        data,
+        file_options={"content-type": content_type, "upsert": "true"}
+    )
+
 
 def get_public_image(storage_path):
     if not SUPABASE_READY:
         return None
 
     try:
-        return supabase.storage.from_(BUCKET).get_public_url(
-            storage_path
-        )
-    except Exception:
+        return supabase_public.storage.from_(BUCKET).get_public_url(storage_path)
+    except Exception as error:
+        remember_error("public url", error)
         return None
 
 
-def upload_image(storage_path, uploaded_file):
-    extension = Path(uploaded_file.name).suffix.lower()
-
-    if extension not in [".jpg", ".jpeg", ".png", ".webp"]:
-        raise ValueError("Unsupported image format.")
-
-    supabase.storage.from_(BUCKET).upload(
-        storage_path,
-        uploaded_file.getvalue(),
-        file_options={
-            "content-type": uploaded_file.type,
-            "upsert": "true"
-        }
-    )
+@st.cache_data(ttl=120, show_spinner=False)
+def _site_versions():
+    files = supabase_public.storage.from_(BUCKET).list("site", {"limit": 100})
+    return {
+        item["name"]: item.get("updated_at") or item.get("created_at") or ""
+        for item in files
+    }
 
 
 def get_site_image(image_name):
-    filenames = {
-        "logo": "site/logo.png",
-        "cover": "site/cover.jpg"
-    }
+    """Logo / cover URL with a version suffix so replaced images show up at once."""
+    path = SITE_IMAGES[image_name]
+    url = get_public_image(path)
 
-    return get_public_image(filenames[image_name])
+    if not url:
+        return None
+
+    try:
+        versions = _site_versions()
+    except Exception as error:
+        remember_error("site images", error)
+        return url
+
+    filename = path.split("/", 1)[1]
+
+    if filename not in versions:
+        return None
+
+    separator = "" if url.endswith("?") else ("&" if "?" in url else "?")
+    return f"{url}{separator}v={quote(str(versions[filename]))}"
 
 
-def get_photos(accommodation):
+def _fetch_photos(accommodation):
+    files = supabase_public.storage.from_(BUCKET).list(
+        accommodation, {"limit": 1000}
+    )
+
+    photos = []
+
+    for file in files:
+        filename = file.get("name", "")
+
+        if filename.lower().endswith(IMAGE_EXTENSIONS):
+            path = f"{accommodation}/{filename}"
+            photos.append({
+                "name": filename,
+                "path": path,
+                "url": get_public_image(path)
+            })
+
+    return sorted(photos, key=lambda item: item["name"])
+
+
+@st.cache_data(ttl=120, show_spinner=False)
+def _cached_photos(accommodation):
+    return _fetch_photos(accommodation)
+
+
+def get_photos(accommodation, fresh=False):
     if not SUPABASE_READY:
         return []
 
     try:
-        files = supabase.storage.from_(BUCKET).list(accommodation)
-
-        photos = []
-
-        for file in files:
-            filename = file.get("name", "")
-
-            if filename.lower().endswith(
-                (".jpg", ".jpeg", ".png", ".webp")
-            ):
-                path = f"{accommodation}/{filename}"
-
-                photos.append({
-                    "name": filename,
-                    "path": path,
-                    "url": get_public_image(path)
-                })
-
-        return sorted(photos, key=lambda item: item["name"])
-
-    except Exception:
+        return _fetch_photos(accommodation) if fresh else _cached_photos(accommodation)
+    except Exception as error:
+        remember_error(f"photos ({accommodation})", error)
         return []
+
+
+def clear_photo_cache():
+    _cached_photos.clear()
+    _site_versions.clear()
 
 
 def show_gallery(accommodation):
@@ -267,51 +385,195 @@ def show_card_photo(accommodation):
 
 
 # ==================================================
-# CALENDAR DATABASE FUNCTIONS
+# PHOTO ORDER
+# Files are named 000_<id>.webp, 001_<id>.webp ... so the
+# first photo is always the card photo on the home page.
 # ==================================================
 
-def get_blocked_dates(accommodation):
-    if not SUPABASE_READY:
-        return set()
+def rest_of(name):
+    prefix, separator, rest = name.partition("_")
+
+    if separator and prefix.isdigit() and len(prefix) == 3:
+        return rest
+
+    return name
+
+
+def renumber_photos(accommodation, ordered_names):
+    bucket = supabase_admin.storage.from_(BUCKET)
+
+    for index, name in enumerate(ordered_names):
+        new_name = f"{index:03d}_{rest_of(name)}"
+
+        if new_name != name:
+            bucket.move(f"{accommodation}/{name}", f"{accommodation}/{new_name}")
+
+    clear_photo_cache()
+
+
+def move_photo(accommodation, name, direction):
+    names = [photo["name"] for photo in get_photos(accommodation, fresh=True)]
+
+    if name not in names:
+        return
+
+    index = names.index(name)
+    names.pop(index)
+
+    if direction == "first":
+        names.insert(0, name)
+    elif direction == "left":
+        names.insert(max(index - 1, 0), name)
+    else:
+        names.insert(min(index + 1, len(names)), name)
+
+    renumber_photos(accommodation, names)
+
+
+# ==================================================
+# CALENDAR DATA
+# Manual days live in Supabase, platform days come from iCal links.
+# ==================================================
+
+@st.cache_data(ttl=60, show_spinner=False)
+def _cached_manual_blocked(accommodation):
+    result = (
+        supabase_public.table("blocked_dates")
+        .select("blocked_date")
+        .eq("accommodation", accommodation)
+        .execute()
+    )
+    return {str(item["blocked_date"]) for item in result.data}
+
+
+def clear_calendar_cache():
+    _cached_manual_blocked.clear()
+
+
+def ical_urls(accommodation):
+    """Optional [ical] section in Streamlit Secrets: villa = [...], cottage = [...]"""
+    try:
+        urls = st.secrets["ical"].get(accommodation, [])
+    except Exception:
+        return []
+
+    if isinstance(urls, str):
+        return [urls]
+
+    return list(urls)
+
+
+@st.cache_data(ttl=1800, show_spinner=False)
+def _fetch_ical(url):
+    response = requests.get(url, timeout=10)
+    response.raise_for_status()
+
+    parsed = Calendar.from_ical(response.content)
+    days = set()
+
+    for event in parsed.walk("VEVENT"):
+        start = event.get("DTSTART")
+        end = event.get("DTEND")
+
+        if not start:
+            continue
+
+        first = start.dt
+        first = first.date() if isinstance(first, datetime) else first
+
+        if end:
+            last = end.dt
+            last = last.date() if isinstance(last, datetime) else last
+        else:
+            last = first + timedelta(days=1)
+
+        # DTEND is exclusive: the check-out day stays available.
+        current = first
+        limit = 0
+
+        while current < last and limit < 800:
+            days.add(current.isoformat())
+            current += timedelta(days=1)
+            limit += 1
+
+    return days
+
+
+def load_blocked(accommodation):
+    """Returns (manual_days, platform_days, database_failed, failed_ical_links)."""
+    manual = set()
+    platform = set()
+    database_failed = False
+    failed_links = 0
 
     try:
-        result = (
-            supabase.table("blocked_dates")
-            .select("blocked_date")
+        manual = _cached_manual_blocked(accommodation)
+    except Exception as error:
+        remember_error(f"calendar ({accommodation})", error)
+        database_failed = True
+
+    for url in ical_urls(accommodation):
+        try:
+            platform |= _fetch_ical(url)
+        except Exception as error:
+            logger.warning("iCal failed: %s", error)
+            failed_links += 1
+
+    return manual, platform, database_failed, failed_links
+
+
+def block_dates(accommodation, days):
+    existing = _fetch_manual_fresh(accommodation)
+    rows = [
+        {"accommodation": accommodation, "blocked_date": day.isoformat()}
+        for day in days
+        if day.isoformat() not in existing
+    ]
+
+    if rows:
+        supabase_admin.table("blocked_dates").insert(rows).execute()
+
+    clear_calendar_cache()
+    return len(rows)
+
+
+def unblock_dates(accommodation, days):
+    iso_days = [day.isoformat() for day in days]
+
+    if iso_days:
+        (
+            supabase_admin.table("blocked_dates")
+            .delete()
             .eq("accommodation", accommodation)
+            .in_("blocked_date", iso_days)
             .execute()
         )
 
-        return {
-            str(item["blocked_date"])
-            for item in result.data
-        }
-
-    except Exception as error:
-        st.error(f"Calendar database error: {error}")
-        return set()
+    clear_calendar_cache()
+    return len(iso_days)
 
 
-def block_date(accommodation, selected_date):
-    existing = get_blocked_dates(accommodation)
-
-    if selected_date.isoformat() in existing:
-        return
-
-    supabase.table("blocked_dates").insert({
-        "accommodation": accommodation,
-        "blocked_date": selected_date.isoformat()
-    }).execute()
-
-
-def unblock_date(accommodation, selected_date):
-    (
-        supabase.table("blocked_dates")
-        .delete()
+def _fetch_manual_fresh(accommodation):
+    result = (
+        supabase_admin.table("blocked_dates")
+        .select("blocked_date")
         .eq("accommodation", accommodation)
-        .eq("blocked_date", selected_date.isoformat())
         .execute()
     )
+    return {str(item["blocked_date"]) for item in result.data}
+
+
+def compress_ranges(iso_days):
+    days = sorted(date.fromisoformat(item) for item in iso_days)
+    ranges = []
+
+    for day in days:
+        if ranges and day - ranges[-1][1] == timedelta(days=1):
+            ranges[-1][1] = day
+        else:
+            ranges.append([day, day])
+
+    return ranges
 
 
 # ==================================================
@@ -319,9 +581,20 @@ def unblock_date(accommodation, selected_date):
 # ==================================================
 
 def render_calendar(accommodation, public=True):
-    blocked = get_blocked_dates(accommodation)
+    manual, platform, database_failed, failed_links = load_blocked(accommodation)
+
+    if database_failed:
+        if public:
+            st.warning(T["calendar_error"])
+        else:
+            st.error(st.session_state.get("last_error", T["calendar_error"]))
+        return manual, platform
+
+    if failed_links and not public:
+        st.warning(f"iCal: {failed_links} link(s) could not be loaded.")
 
     today = date.today()
+    prefix = "public" if public else "admin"
 
     month_names = (
         [
@@ -336,36 +609,38 @@ def render_calendar(accommodation, public=True):
     col1, col2 = st.columns(2)
 
     with col1:
-        selected_month_name = st.selectbox(
+        selected_month = st.selectbox(
             T["month"],
-            month_names,
+            list(range(1, 13)),
             index=today.month - 1,
-            key=f"{'public' if public else 'admin'}_month_{accommodation}"
+            format_func=lambda month: month_names[month - 1],
+            key=f"{prefix}_month_{accommodation}"
         )
 
     with col2:
         selected_year = st.selectbox(
             T["year"],
-            list(range(today.year - 1, today.year + 6)),
-            index=1,
-            key=f"{'public' if public else 'admin'}_year_{accommodation}"
+            list(range(today.year, today.year + 4)),
+            index=0,
+            key=f"{prefix}_year_{accommodation}"
         )
 
-    selected_month = month_names.index(selected_month_name) + 1
-
-    days = (
+    weekdays = (
         ["ორშ", "სამ", "ოთხ", "ხუთ", "პარ", "შაბ", "კვი"]
         if lang == "GE"
         else ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
     )
 
+    weeks = calendar.monthcalendar(selected_year, selected_month)
+
     html_calendar = """
     <style>
+    @import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700&display=swap');
     .vejini-calendar {
         display:grid;
         grid-template-columns:repeat(7,1fr);
         gap:6px;
-        margin:15px 0 25px 0;
+        margin:10px 0;
     }
     .vejini-day {
         min-height:43px;
@@ -389,50 +664,58 @@ def render_calendar(accommodation, public=True):
         color:#612C25;
         text-decoration:line-through;
     }
-    .vejini-empty {
-        background:transparent;
+    .vejini-platform {
+        background:#E8C38A;
+        color:#6B4A12;
+        text-decoration:line-through;
     }
+    .vejini-past { opacity:0.4; }
+    .vejini-today { outline:2px solid #526457; outline-offset:-2px; font-weight:700; }
+    .vejini-empty { background:transparent; }
     </style>
     <div class="vejini-calendar">
     """
 
-    for day_name in days:
-        html_calendar += (
-            f'<div class="vejini-day vejini-weekday">'
-            f'{day_name}</div>'
-        )
+    for day_name in weekdays:
+        html_calendar += f'<div class="vejini-day vejini-weekday">{day_name}</div>'
 
-    for week in calendar.monthcalendar(selected_year, selected_month):
+    for week in weeks:
         for day_number in week:
             if day_number == 0:
-                html_calendar += (
-                    '<div class="vejini-day vejini-empty"></div>'
-                )
-            else:
-                date_string = date(
-                    selected_year,
-                    selected_month,
-                    day_number
-                ).isoformat()
+                html_calendar += '<div class="vejini-day vejini-empty"></div>'
+                continue
 
-                css_class = (
-                    "vejini-blocked"
-                    if date_string in blocked
-                    else ""
-                )
+            current = date(selected_year, selected_month, day_number)
+            iso = current.isoformat()
+            classes = ["vejini-day"]
 
-                html_calendar += (
-                    f'<div class="vejini-day {css_class}">'
-                    f'{day_number}</div>'
-                )
+            if iso in manual:
+                classes.append("vejini-blocked")
+            elif iso in platform:
+                classes.append("vejini-blocked" if public else "vejini-platform")
+
+            if current < today:
+                classes.append("vejini-past")
+            elif current == today:
+                classes.append("vejini-today")
+
+            html_calendar += f'<div class="{" ".join(classes)}">{day_number}</div>'
 
     html_calendar += "</div>"
 
     components.html(
         html_calendar,
-        height=390,
+        height=30 + len(weeks) * 49 + 60,
         scrolling=False
     )
+
+    legend = (
+        f'<span>🟩 {T["available"]}</span>'
+        f'<span>🟥 {T["unavailable"]}</span>'
+    )
+
+    if not public:
+        legend += f'<span>🟧 {T["platform"]}</span>'
 
     st.markdown(
         f"""
@@ -443,24 +726,45 @@ def render_calendar(accommodation, public=True):
             flex-wrap:wrap;
             font-size:13px;
             color:#526457;">
-            <span>🟩 {T["available"]}</span>
-            <span>🟥 {T["unavailable"]}</span>
+            {legend}
         </div>
         """,
         unsafe_allow_html=True
     )
 
-    return blocked
+    if public:
+        st.caption(T["calendar_note"])
+
+    return manual, platform
 
 
-def show_public_calendar(accommodation, title):
-    st.subheader(title)
-
+def show_public_calendar(accommodation):
     if not SUPABASE_READY:
         st.warning(T["supabase_missing"])
         return
 
     render_calendar(accommodation, public=True)
+
+
+def selected_days(value):
+    """Turns the date_input value into a list of dates, or None while a range is half-selected."""
+    if isinstance(value, (tuple, list)):
+        if len(value) == 2:
+            start, end = value
+        elif len(value) == 1:
+            start = end = value[0]
+        else:
+            return None
+    else:
+        start = end = value
+
+    if end < start:
+        start, end = end, start
+
+    if (end - start).days > 366:
+        return None
+
+    return [start + timedelta(days=offset) for offset in range((end - start).days + 1)]
 
 
 def show_admin_calendar(accommodation, title):
@@ -470,55 +774,80 @@ def show_admin_calendar(accommodation, title):
         st.warning(T["supabase_missing"])
         return
 
-    blocked = render_calendar(accommodation, public=False)
+    manual, platform = render_calendar(accommodation, public=False)
+
+    if st.button(T["refresh_platforms"], key=f"refresh_ical_{accommodation}"):
+        _fetch_ical.clear()
+        clear_calendar_cache()
+        st.rerun()
 
     st.divider()
 
-    selected_date = st.date_input(
-        T["select_date"],
-        value=date.today(),
-        key=f"date_{accommodation}"
+    value = st.date_input(
+        T["select_range"],
+        value=(date.today(), date.today()),
+        key=f"range_{accommodation}"
     )
 
-    selected_string = selected_date.isoformat()
+    days = selected_days(value)
 
-    if selected_string in blocked:
-        st.warning(
-            "ეს დღე უკვე დაკავებულია."
-            if lang == "GE"
-            else "This date is already unavailable."
-        )
+    if days:
+        to_block = [day for day in days if day.isoformat() not in manual]
+        to_unblock = [day for day in days if day.isoformat() in manual]
 
-        if st.button(T["unblock"], key=f"unblock_{accommodation}"):
-            try:
-                unblock_date(accommodation, selected_date)
-                st.success(
-                    "დღე გათავისუფლდა."
-                    if lang == "GE"
-                    else "Date is now available."
-                )
-                st.rerun()
-            except Exception as error:
-                st.error(str(error))
+        col1, col2 = st.columns(2)
 
-    else:
-        if st.button(T["block"], key=f"block_{accommodation}"):
-            try:
-                block_date(accommodation, selected_date)
-                st.success(
-                    "დღე დაიბლოკა."
-                    if lang == "GE"
-                    else "Date blocked."
-                )
-                st.rerun()
-            except Exception as error:
-                st.error(str(error))
+        with col1:
+            if to_block and st.button(
+                f"{T['block']} ({len(to_block)} {T['days']})",
+                key=f"block_{accommodation}",
+                use_container_width=True
+            ):
+                try:
+                    count = block_dates(accommodation, to_block)
+                    st.session_state["flash"] = (
+                        "success",
+                        f"{T['block']}: {count} {T['days']}"
+                    )
+                    st.rerun()
+                except Exception as error:
+                    st.error(str(error))
 
-    if blocked:
+        with col2:
+            if to_unblock and st.button(
+                f"{T['unblock']} ({len(to_unblock)} {T['days']})",
+                key=f"unblock_{accommodation}",
+                use_container_width=True
+            ):
+                try:
+                    count = unblock_dates(accommodation, to_unblock)
+                    st.session_state["flash"] = (
+                        "success",
+                        f"{T['unblock']}: {count} {T['days']}"
+                    )
+                    st.rerun()
+                except Exception as error:
+                    st.error(str(error))
+
+    today = date.today()
+    ranges = compress_ranges(manual)
+    upcoming = [item for item in ranges if item[1] >= today]
+    past = [item for item in ranges if item[1] < today]
+
+    if upcoming:
         st.write(T["blocked"] + ":")
 
-        for blocked_day in sorted(blocked):
-            st.write("🔴 " + blocked_day)
+        for start, end in upcoming:
+            length = (end - start).days + 1
+            label = start.isoformat() if length == 1 else f"{start.isoformat()} → {end.isoformat()}"
+            st.write(f"🔴 {label} ({length} {T['days']})")
+
+    if past:
+        with st.expander(f"{T['past_blocked']} ({len(past)})"):
+            for start, end in reversed(past):
+                length = (end - start).days + 1
+                label = start.isoformat() if length == 1 else f"{start.isoformat()} → {end.isoformat()}"
+                st.write(f"{label} ({length} {T['days']})")
 
 
 # ==================================================
@@ -683,31 +1012,10 @@ div[data-testid="stSelectbox"] label {
 # RESERVATION LINKS
 # ==================================================
 
-VILLA_BOOKING = (
-    "https://www.booking.com/hotel/ge/villa-vejini-mamkoda1.en-gb.html"
-    "?aid=1263239&label=PShare-Pulse-xZQhGY%401796211595"
-    "&sid=9978f2c0824f649bc791419d2bc6467f"
-    "&dist=0&group_adults=1&group_children=0"
-    "&keep_landing=1&no_rooms=1&sb_price_type=total&type=total&"
-)
-
-VILLA_AIRBNB = (
-    "https://www.airbnb.com/rooms/878094584673757643"
-    "?source_impression_id=p3_1796213175_P3C9AYmjUdRq3VfQ"
-)
-
-CABIN_BOOKING = (
-    "https://www.booking.com/hotel/ge/villa-vejini-cabin-mamkoda1.en-gb.html"
-    "?aid=1263239&label=PShare-Pulse-BS2WFl%401796212522"
-    "&sid=9978f2c0824f649bc791419d2bc6467f"
-    "&dist=0&group_adults=1&group_children=0"
-    "&keep_landing=1&no_rooms=1&sb_price_type=total&type=total&"
-)
-
-CABIN_AIRBNB = (
-    "https://www.airbnb.com/rooms/878994525346748095"
-    "?source_impression_id=p3_1796213126_P3_jA-szwnxUSmjr"
-)
+VILLA_BOOKING = "https://www.booking.com/hotel/ge/villa-vejini-mamkoda1.en-gb.html?aid=1263239"
+VILLA_AIRBNB = "https://www.airbnb.com/rooms/878094584673757643"
+CABIN_BOOKING = "https://www.booking.com/hotel/ge/villa-vejini-cabin-mamkoda1.en-gb.html?aid=1263239"
+CABIN_AIRBNB = "https://www.airbnb.com/rooms/878994525346748095"
 
 
 def whatsapp_link(accommodation):
@@ -726,108 +1034,6 @@ def whatsapp_link(accommodation):
 
 
 # ==================================================
-# ==================================================
-# VILLA AND WOOD CABIN FAQ / CHATBOT DATA
-# ==================================================
-
-VILLA_FAQ = {
-    "GE": [
-            ('არის თუ არა ვილა და Wood Cabin ერთმანეთისგან იზოლირებული?', 'დიახ. ვილა და Wood Cabin ერთმანეთისგან სრულად იზოლირებულია. ორივეს აქვს დამოუკიდებელი შიდა და გარე სივრცე, რაც სტუმრებს პირადულობასა და მშვიდ დასვენებას უზრუნველყოფს.'),
-            ('სად მდებარეობს Villa Vejini?', 'Villa Vejini მდებარეობს მამკოდაში, ვეჯინის დასახლებაში, თბილისის ეროვნული პარკის მიმდებარედ.'),
-            ('რამდენად შორს არის ვილა თბილისიდან?', 'ვილა მდებარეობს თბილისის გლდანის მხრიდან გასასვლელიდან დაახლოებით 3 კილომეტრში.'),
-            ('რამდენ სტუმარზეა გათვლილი ვილა?', 'ვილა გათვლილია 6–7 სტუმარზე და ქირავდება მთლიანად, როგორც ერთი საცხოვრებელი.'),
-            ('რამდენი საძინებელი აქვს ვილას?', 'ვილას აქვს სამი საძინებელი. თითოეულ საძინებელს საკუთარი სააბაზანო აქვს.'),
-            ('აქვს თუ არა ვილას ჯაკუზი?', 'დიახ. ვილას აქვს პანორამული ჯაკუზი, საიდანაც მთებისა და დედაქალაქის ხედები იშლება.'),
-            ('არის თუ არა აუზი?', 'დიახ. ვილას აქვს გარე აუზი, რომლის ზომაა 9 x 4 მეტრი. აუზი ხელმისაწვდომია ზაფხულის სეზონზე.'),
-            ('არის თუ არა საუნა?', 'დიახ, ვილაში ხელმისაწვდომია საუნა.'),
-            ('აქვს თუ არა ვილას ბუხარი?', 'დიახ. ბუხარი არის მისაღებ ოთახში. ასევე არის გადახურული პავილიონი გარე ბუხრით.'),
-            ('არის თუ არა მწვადის მოსამზადებელი ადგილი?', 'დიახ, ვილას აქვს მწვადის მოსამზადებელი სივრცე.'),
-            ('აქვს თუ არა ვილას კერძო ეზო?', 'დიახ. ვილას აქვს ფართო კერძო ეზო.'),
-            ('ვისთვის არის ვილა შესაფერისი?', 'ვილა შესაფერისია ოჯახური დასვენებისთვის, მეგობრების ჯგუფისთვის და ბუნებაში მშვიდი დროის გასატარებლად.'),
-            ('შეუძლია თუ არა მცირე ჯგუფს ვილის დაჯავშნა?', '2–4 სტუმრის შემთხვევაში შეგიძლიათ დაუკავშირდეთ მფლობელს ფასისა და პირობების შესათანხმებლად.'),
-            ('როგორ განისაზღვრება ვილის ფასი?', 'ფასი დამოკიდებულია სტუმრების რაოდენობასა და შერჩეულ თარიღებზე. ზუსტი ღირებულება გადაამოწმეთ დაჯავშნის პლატფორმებზე ან მფლობელთან.'),
-            ('რომელია Check-in და Check-out დრო?', 'Check-in შესაძლებელია 14:00 საათიდან, ხოლო Check-out უნდა შესრულდეს 12:00 საათამდე.'),
-            ('არის თუ არა Wi-Fi?', 'დიახ, ვილაში ხელმისაწვდომია Wi-Fi.'),
-            ('შედის თუ არა საუზმე ფასში?', 'საუზმე ფასში არ შედის. კვების საკითხის შეთანხმება შესაძლებელია მფლობელთან წინასწარ.'),
-            ('არის თუ არა ახლომახლო რესტორანი?', 'ახლომდებარე რესტორნების შესახებ დადასტურებული ინფორმაცია ამჟამად არ გვაქვს. კვების ვარიანტების გასარკვევად დაუკავშირდით მფლობელს.'),
-            ('შესაძლებელია თუ არა ღონისძიების ან დაბადების დღის გამართვა?', 'ღონისძიების ან დაბადების დღის გამართვის საკითხი წინასწარ უნდა შეათანხმოთ მფლობელთან.'),
-            ('შესაძლებელია თუ არა შინაური ცხოველების წამოყვანა?', 'შინაური ცხოველების მიღების პირობები წინასწარ უნდა შეათანხმოთ მფლობელთან.'),
-            ('როგორ შეიძლება ვილის დაჯავშნა?', 'ვილის დაჯავშნა შეგიძლიათ Booking.com-ის ან Airbnb-ის ბმულებით, ან უშუალოდ მფლობელთან დაკავშირების გზით.')
-        ],
-    "EN": [
-            ('Are the Villa and Wood Cabin completely separate from each other?', 'Yes. The Villa and Wood Cabin are fully separate from each other. Each has its own indoor and outdoor spaces, providing privacy and a peaceful stay.'),
-            ('Where is Villa Vejini located?', 'Villa Vejini is located in Mamkoda, in the Vejini settlement, near Tbilisi National Park.'),
-            ('How far is the Villa from Tbilisi?', 'The Villa is approximately 3 km from the Tbilisi exit on the Gldani side.'),
-            ('How many guests can the Villa accommodate?', 'The Villa accommodates 6–7 guests and is rented as one entire property.'),
-            ('How many bedrooms does the Villa have?', 'The Villa has three bedrooms, each with its own private bathroom.'),
-            ('Does the Villa have a jacuzzi?', 'Yes. The Villa has a panoramic jacuzzi with views of the mountains and the capital.'),
-            ('Is there a swimming pool?', 'Yes. The Villa has an outdoor swimming pool measuring 9 x 4 metres. The pool is available during the summer season.'),
-            ('Is a sauna available?', 'Yes, a sauna is available at the Villa.'),
-            ('Does the Villa have a fireplace?', 'Yes. There is a fireplace in the living room, as well as a covered gazebo with an outdoor fireplace.'),
-            ('Is there a barbecue area?', 'Yes, the Villa has a barbecue area.'),
-            ('Does the Villa have a private yard?', 'Yes. The Villa has a spacious private yard.'),
-            ('Who is the Villa suitable for?', 'The Villa is suitable for family holidays, groups of friends and guests who want to relax in nature.'),
-            ('Can smaller groups book the Villa?', 'Groups of 2–4 guests can contact the owner to discuss the price and conditions.'),
-            ('How is the Villa price determined?', 'The price depends on the number of guests and the selected dates. Please check the booking platforms or contact the owner for the exact price.'),
-            ('What are the check-in and check-out times?', 'Check-in is from 2:00 PM, and check-out is by 12:00 PM.'),
-            ('Is Wi-Fi available?', 'Yes, Wi-Fi is available at the Villa.'),
-            ('Is breakfast included?', 'Breakfast is not included. Meals may be arranged with the owner in advance.'),
-            ('Are there any restaurants nearby?', 'We do not currently have confirmed information about nearby restaurants. Please contact the owner to discuss meal options.'),
-            ('Can we organize an event or birthday celebration?', 'Any event or birthday celebration must be discussed with the owner in advance.'),
-            ('Are pets allowed?', 'Pet policies and conditions must be discussed with the owner in advance.'),
-            ('How can I book the Villa?', 'You can book the Villa through the Booking.com or Airbnb links, or by contacting the owner directly.')
-        ]
-}
-
-CABIN_FAQ = {
-    "GE": [
-            ('არის თუ არა ვილა და Wood Cabin ერთმანეთისგან იზოლირებული?', 'დიახ. ვილა და Wood Cabin ერთმანეთისგან სრულად იზოლირებულია. ორივეს აქვს დამოუკიდებელი შიდა და გარე სივრცე, რაც სტუმრებს პირადულობასა და მშვიდ დასვენებას უზრუნველყოფს.'),
-            ('სად მდებარეობს Wood Cabin?', 'Wood Cabin მდებარეობს Villa Vejini-ის ტერიტორიაზე, მამკოდაში, ვეჯინის დასახლებაში, თბილისის ეროვნული პარკის მიმდებარედ.'),
-            ('რამდენ სტუმარზეა გათვლილი კოტეჯი?', 'კოტეჯი განკუთვნილია ორი სტუმრისთვის და განსაკუთრებით შესაფერისია წყვილებისთვის.'),
-            ('რამდენი საძინებელი აქვს კოტეჯს?', 'კოტეჯს აქვს ერთი მყუდრო საძინებელი.'),
-            ('აქვს თუ არა კოტეჯს ჯაკუზი?', 'დიახ. კოტეჯს აქვს შიდა ჯაკუზი და გარე კედრის ხის ჯაკუზი.'),
-            ('რა განსხვავებაა შიდა და გარე ჯაკუზებს შორის?', 'კოტეჯში არის ორი განსხვავებული ჯაკუზი: ერთი განთავსებულია შენობის შიგნით, მეორე კი გარეთ — კედრის ხის ჯაკუზის სახით.'),
-            ('არის თუ არა საუნა?', 'დიახ, კოტეჯის სტუმრებისთვის ხელმისაწვდომია საუნა.'),
-            ('აქვს თუ არა კოტეჯს ბუხარი?', 'დიახ, კოტეჯში არის ბუხარი.'),
-            ('აქვს თუ არა კოტეჯს კერძო ეზო?', 'დიახ. კოტეჯს აქვს საკუთარი, განმარტოებული ეზო.'),
-            ('არის თუ არა გარე დასასვენებელი სივრცე?', 'დიახ, კოტეჯს აქვს გარე დასასვენებელი სივრცე.'),
-            ('არის თუ არა მწვადის მოსამზადებელი ადგილი?', 'დიახ, კოტეჯს აქვს მწვადის მოსამზადებელი ადგილი.'),
-            ('ვისთვის არის კოტეჯი შესაფერისი?', 'კოტეჯი განსაკუთრებით შესაფერისია წყვილებისთვის, რომანტიკული დასვენებისა და ბუნებაში მშვიდი დროის გასატარებლად.'),
-            ('შესაძლებელია თუ არა ორზე მეტი სტუმრის განთავსება?', 'კოტეჯი გათვლილია ორ სტუმარზე. დამატებითი სტუმრების განთავსების პირობები წინასწარ უნდა დააზუსტოთ მფლობელთან.'),
-            ('როგორ განისაზღვრება კოტეჯის ფასი?', 'ფასი დამოკიდებულია შერჩეულ თარიღებზე. ზუსტი ღირებულება გადაამოწმეთ დაჯავშნის პლატფორმებზე ან მფლობელთან.'),
-            ('რომელია Check-in და Check-out დრო?', 'Check-in შესაძლებელია 14:00 საათიდან, ხოლო Check-out უნდა შესრულდეს 12:00 საათამდე.'),
-            ('არის თუ არა Wi-Fi?', 'დიახ, კოტეჯში ხელმისაწვდომია Wi-Fi.'),
-            ('შედის თუ არა საუზმე ფასში?', 'საუზმე ფასში არ შედის. კვების საკითხის შეთანხმება შესაძლებელია მფლობელთან წინასწარ.'),
-            ('არის თუ არა ახლომახლო რესტორანი?', 'ახლომდებარე რესტორნების შესახებ დადასტურებული ინფორმაცია ამჟამად არ გვაქვს. კვების ვარიანტების გასარკვევად დაუკავშირდით მფლობელს.'),
-            ('შესაძლებელია თუ არა შინაური ცხოველების წამოყვანა?', 'შინაური ცხოველების მიღების პირობები წინასწარ უნდა შეათანხმოთ მფლობელთან.'),
-            ('როგორ შეიძლება კოტეჯის დაჯავშნა?', 'კოტეჯის დაჯავშნა შეგიძლიათ Booking.com-ის ან Airbnb-ის ბმულებით, ან უშუალოდ მფლობელთან დაკავშირების გზით.'),
-            ('როგორ შევამოწმო კოტეჯის თავისუფალი თარიღები?', 'თავისუფალი თარიღების შესამოწმებლად გამოიყენეთ Booking.com-ის ან Airbnb-ის ბმულები, ან დაუკავშირდით მფლობელს.')
-        ],
-    "EN": [
-            ('Are the Villa and Wood Cabin completely separate from each other?', 'Yes. The Villa and Wood Cabin are fully separate from each other. Each has its own indoor and outdoor spaces, providing privacy and a peaceful stay.'),
-            ('Where is the Wood Cabin located?', 'The Wood Cabin is located on the Villa Vejini property in Mamkoda, in the Vejini settlement, near Tbilisi National Park.'),
-            ('How many guests can the cabin accommodate?', 'The cabin is designed for two guests and is especially suitable for couples.'),
-            ('How many bedrooms does the cabin have?', 'The cabin has one cozy bedroom.'),
-            ('Does the cabin have a jacuzzi?', 'Yes. The cabin has an indoor jacuzzi and an outdoor cedar wood jacuzzi.'),
-            ('What is the difference between the indoor and outdoor jacuzzis?', 'The cabin has two separate jacuzzis: one indoors and another outdoors, in the form of a cedar wood jacuzzi.'),
-            ('Is a sauna available?', 'Yes, a sauna is available to guests staying in the cabin.'),
-            ('Does the cabin have a fireplace?', 'Yes, the cabin has a fireplace.'),
-            ('Does the cabin have a private yard?', 'Yes. The cabin has its own secluded private yard.'),
-            ('Is there an outdoor seating area?', 'Yes, the cabin has an outdoor seating area.'),
-            ('Is there a barbecue area?', 'Yes, the cabin has a barbecue area.'),
-            ('Who is the cabin suitable for?', 'The cabin is especially suitable for couples, romantic getaways and peaceful stays surrounded by nature.'),
-            ('Can more than two guests stay in the cabin?', 'The cabin is designed for two guests. Please check with the owner in advance about any possibility of additional guests.'),
-            ('How is the cabin price determined?', 'The price depends on the selected dates. Please check the booking platforms or contact the owner for the exact price.'),
-            ('What are the check-in and check-out times?', 'Check-in is from 2:00 PM, and check-out is by 12:00 PM.'),
-            ('Is Wi-Fi available?', 'Yes, Wi-Fi is available in the cabin.'),
-            ('Is breakfast included?', 'Breakfast is not included. Meals may be arranged with the owner in advance.'),
-            ('Are there any restaurants nearby?', 'We do not currently have confirmed information about nearby restaurants. Please contact the owner to discuss meal options.'),
-            ('Are pets allowed?', 'Pet policies and conditions must be discussed with the owner in advance.'),
-            ('How can I book the cabin?', 'You can book the cabin through the Booking.com or Airbnb links, or by contacting the owner directly.'),
-            ("How can I check the cabin's availability?", 'To check available dates, use the Booking.com or Airbnb links, or contact the owner directly.')
-        ]
-}
-
 # COMMON FUNCTIONS
 # ==================================================
 
@@ -845,23 +1051,25 @@ def section_title(title):
 
 
 def show_chatbot(accommodation):
-    questions = VILLA_FAQ[lang] if accommodation == "villa" else CABIN_FAQ[lang]
-    labels = [item[0] for item in questions]
+    try:
+        faq = load_faq()["villa" if accommodation == "villa" else "cabin"][lang]
+    except Exception as error:
+        remember_error("faq.json", error)
+        st.warning("FAQ is temporarily unavailable.")
+        return
+
+    answers = {question: answer for question, answer in faq}
 
     selected = st.selectbox(
         T["choose_question"],
-        labels,
+        list(answers.keys()),
         index=None,
         placeholder=T["choose_question"],
         key=f"{accommodation}_chatbot_{lang}"
     )
 
     if selected:
-        answer = next(
-            answer for question, answer in questions
-            if question == selected
-        )
-        st.info(answer)
+        st.info(answers[selected])
 
 
 def show_reservations(accommodation, booking_url=None, airbnb_url=None):
@@ -878,19 +1086,11 @@ def show_reservations(accommodation, booking_url=None, airbnb_url=None):
 
     with col2:
         if booking_url:
-            st.link_button(
-                T["booking"],
-                booking_url,
-                use_container_width=True
-            )
+            st.link_button(T["booking"], booking_url, use_container_width=True)
 
     with col3:
         if airbnb_url:
-            st.link_button(
-                T["airbnb"],
-                airbnb_url,
-                use_container_width=True
-            )
+            st.link_button(T["airbnb"], airbnb_url, use_container_width=True)
 
 
 def show_footer():
@@ -905,34 +1105,46 @@ def show_footer():
 # ADMIN AUTHENTICATION
 # ==================================================
 
+MAX_ATTEMPTS = 5
+LOCK_SECONDS = 60
+
+
 def admin_login():
     st.title(T["admin_panel"])
 
     if st.session_state.get("admin_logged_in", False):
         return True
 
-    with st.form("admin_login_form"):
-        password = st.text_input(
-            T["password"],
-            type="password"
-        )
+    if time.time() < st.session_state.get("admin_locked_until", 0):
+        st.error(T["locked"])
+        return False
 
+    with st.form("admin_login_form"):
+        password = st.text_input(T["password"], type="password")
         submitted = st.form_submit_button(T["login"])
 
     if submitted:
         try:
             correct_password = st.secrets["admin"]["password"]
+        except Exception:
+            st.error("Admin password is not configured in Streamlit Secrets.")
+            return False
 
-            if password == correct_password:
-                st.session_state["admin_logged_in"] = True
-                st.rerun()
+        if hmac.compare_digest(password.encode(), str(correct_password).encode()):
+            st.session_state["admin_attempts"] = 0
+            st.session_state["admin_logged_in"] = True
+            st.rerun()
+        else:
+            attempts = st.session_state.get("admin_attempts", 0) + 1
+            st.session_state["admin_attempts"] = attempts
+            time.sleep(1)
+
+            if attempts >= MAX_ATTEMPTS:
+                st.session_state["admin_attempts"] = 0
+                st.session_state["admin_locked_until"] = time.time() + LOCK_SECONDS
+                st.error(T["locked"])
             else:
                 st.error(T["wrong_password"])
-
-        except Exception:
-            st.error(
-                "Admin password is not configured in Streamlit Secrets."
-            )
 
     return False
 
@@ -941,10 +1153,10 @@ def admin_login():
 # ADMIN: LOGO AND COVER
 # ==================================================
 
-def admin_site_photo_manager(image_name, title, storage_path):
+def admin_site_photo_manager(image_name, title, storage_path, fmt):
     st.subheader(title)
 
-    current_url = get_public_image(storage_path)
+    current_url = get_site_image(image_name)
 
     if current_url:
         st.image(current_url, use_container_width=True)
@@ -967,9 +1179,13 @@ def admin_site_photo_manager(image_name, title, storage_path):
             st.warning(T["upload_hint"])
         else:
             try:
-                upload_image(storage_path, uploaded_file)
+                max_side = 2400 if image_name == "cover" else 600
+                data, content_type = prepare_image(uploaded_file, fmt, max_side)
+                upload_image(storage_path, data, content_type)
+                clear_photo_cache()
 
-                st.success(
+                st.session_state["flash"] = (
+                    "success",
                     "ფოტო წარმატებით შეიცვალა."
                     if lang == "GE"
                     else "Image successfully replaced."
@@ -987,11 +1203,14 @@ def admin_site_photo_manager(image_name, title, storage_path):
 def admin_gallery_manager(accommodation, title):
     st.subheader(title)
 
+    nonce_key = f"upload_nonce_{accommodation}"
+    nonce = st.session_state.get(nonce_key, 0)
+
     uploaded_files = st.file_uploader(
         T["upload_hint"],
         type=["jpg", "jpeg", "png", "webp"],
         accept_multiple_files=True,
-        key=f"upload_{accommodation}"
+        key=f"upload_{accommodation}_{nonce}"
     )
 
     if st.button(T["upload"], key=f"upload_button_{accommodation}"):
@@ -999,14 +1218,23 @@ def admin_gallery_manager(accommodation, title):
             st.warning(T["upload_hint"])
         else:
             try:
-                for uploaded_file in uploaded_files:
-                    extension = Path(uploaded_file.name).suffix.lower()
-                    filename = f"{uuid.uuid4().hex}{extension}"
-                    storage_path = f"{accommodation}/{filename}"
+                with st.spinner("..."):
+                    current = [
+                        photo["name"]
+                        for photo in get_photos(accommodation, fresh=True)
+                    ]
+                    # Give legacy files a numeric prefix so new photos land at the end.
+                    renumber_photos(accommodation, current)
 
-                    upload_image(storage_path, uploaded_file)
+                    for index, uploaded_file in enumerate(uploaded_files):
+                        data, content_type = prepare_image(uploaded_file, "WEBP", 1920)
+                        filename = f"{len(current) + index:03d}_{uuid.uuid4().hex}.webp"
+                        upload_image(f"{accommodation}/{filename}", data, content_type)
 
-                st.success(
+                clear_photo_cache()
+                st.session_state[nonce_key] = nonce + 1
+                st.session_state["flash"] = (
+                    "success",
                     "ფოტოები აიტვირთა."
                     if lang == "GE"
                     else "Photos uploaded successfully."
@@ -1016,17 +1244,19 @@ def admin_gallery_manager(accommodation, title):
             except Exception as error:
                 st.error(f"Upload failed: {error}")
 
-    photos = get_photos(accommodation)
+    photos = get_photos(accommodation, fresh=True)
 
     if not photos:
         st.info(T["no_photos"])
         return
 
     st.write(
-        "ატვირთული ფოტოები:"
+        "ატვირთული ფოტოები (პირველი ფოტო გამოჩნდება მთავარ გვერდზე):"
         if lang == "GE"
-        else "Uploaded photos:"
+        else "Uploaded photos (the first one appears on the home page):"
     )
+
+    pending_key = f"pending_delete_{accommodation}"
 
     for start in range(0, len(photos), 3):
         cols = st.columns(3, gap="medium")
@@ -1035,25 +1265,46 @@ def admin_gallery_manager(accommodation, title):
             with col:
                 st.image(photo["url"], use_container_width=True)
 
-                if st.button(
-                    "🗑 " + T["delete"],
-                    key=f"delete_{accommodation}_{photo['name']}",
-                    use_container_width=True
-                ):
-                    try:
-                        supabase.storage.from_(BUCKET).remove([
-                            photo["path"]
-                        ])
+                name = photo["name"]
+                first, left, right, remove = st.columns(4)
 
-                        st.success(
-                            "ფოტო წაიშალა."
-                            if lang == "GE"
-                            else "Photo deleted."
-                        )
+                if first.button("★", key=f"first_{accommodation}_{name}", help=T["move_first"]):
+                    move_photo(accommodation, name, "first")
+                    st.rerun()
+
+                if left.button("←", key=f"left_{accommodation}_{name}", help=T["move_left"]):
+                    move_photo(accommodation, name, "left")
+                    st.rerun()
+
+                if right.button("→", key=f"right_{accommodation}_{name}", help=T["move_right"]):
+                    move_photo(accommodation, name, "right")
+                    st.rerun()
+
+                if remove.button("🗑", key=f"delete_{accommodation}_{name}", help=T["delete"]):
+                    st.session_state[pending_key] = name
+                    st.rerun()
+
+                if st.session_state.get(pending_key) == name:
+                    ok_col, cancel_col = st.columns(2)
+
+                    if ok_col.button(T["confirm_delete"], key=f"confirm_{accommodation}_{name}"):
+                        try:
+                            supabase_admin.storage.from_(BUCKET).remove([photo["path"]])
+                            st.session_state.pop(pending_key, None)
+                            clear_photo_cache()
+                            st.session_state["flash"] = (
+                                "success",
+                                "ფოტო წაიშალა."
+                                if lang == "GE"
+                                else "Photo deleted."
+                            )
+                            st.rerun()
+                        except Exception as error:
+                            st.error(f"Delete failed: {error}")
+
+                    if cancel_col.button(T["cancel"], key=f"cancel_{accommodation}_{name}"):
+                        st.session_state.pop(pending_key, None)
                         st.rerun()
-
-                    except Exception as error:
-                        st.error(f"Delete failed: {error}")
 
 
 # ==================================================
@@ -1116,12 +1367,6 @@ if page == "home":
 
     if cover_url:
         st.image(cover_url, use_container_width=True)
-    else:
-        st.warning(
-            "მთავარი ფოტო ჯერ არ არის ატვირთული."
-            if lang == "GE"
-            else "Main cover photo has not been uploaded yet."
-        )
 
     section_title(
         "აირჩიეთ საცხოვრებელი" if lang == "GE"
@@ -1189,9 +1434,6 @@ if page == "home":
 
     show_footer()
 
-    if st.button(T["admin"], key="home_admin", type="secondary"):
-        navigate("admin")
-
 
 # ==================================================
 # VILLA PAGE
@@ -1207,18 +1449,13 @@ elif page == "villa":
     show_gallery("villa")
 
     section_title(T["villa_calendar"])
-    show_public_calendar("villa", T["villa_calendar"])
+    show_public_calendar("villa")
 
     section_title(T["faq"])
     show_chatbot("villa")
 
     section_title(T["reservation"])
-
-    show_reservations(
-        "Villa",
-        VILLA_BOOKING,
-        VILLA_AIRBNB
-    )
+    show_reservations("Villa", VILLA_BOOKING, VILLA_AIRBNB)
 
     show_footer()
 
@@ -1237,7 +1474,7 @@ elif page == "cottage":
     show_gallery("cottage")
 
     section_title(T["cottage_calendar"])
-    show_public_calendar("cottage", T["cottage_calendar"])
+    show_public_calendar("cottage")
 
     section_title(T["faq"])
     show_chatbot("cottage")
@@ -1249,7 +1486,7 @@ elif page == "cottage":
 
 
 # ==================================================
-# ADMIN PAGE
+# ADMIN PAGE  (open it with ?page=admin — there is no public button)
 # ==================================================
 
 elif page == "admin":
@@ -1261,11 +1498,19 @@ elif page == "admin":
 
     elif admin_login():
 
+        flash = st.session_state.pop("flash", None)
+
+        if flash:
+            getattr(st, flash[0])(flash[1])
+
         st.success(
             "ადმინისტრატორის რეჟიმი აქტიურია."
             if lang == "GE"
             else "Administrator mode is active."
         )
+
+        if st.session_state.get("last_error"):
+            st.caption(f"Last error: {st.session_state['last_error']}")
 
         if st.button(T["logout"]):
             st.session_state["admin_logged_in"] = False
@@ -1282,7 +1527,8 @@ elif page == "admin":
         admin_site_photo_manager(
             "logo",
             "ლოგო" if lang == "GE" else "Logo",
-            "site/logo.png"
+            SITE_IMAGES["logo"],
+            "PNG"
         )
 
         st.divider()
@@ -1292,7 +1538,8 @@ elif page == "admin":
             "მთავარი გარეკანის ფოტო"
             if lang == "GE"
             else "Main Cover Photo",
-            "site/cover.jpg"
+            SITE_IMAGES["cover"],
+            "JPEG"
         )
 
         st.divider()
@@ -1303,22 +1550,13 @@ elif page == "admin":
             else "Gallery Management"
         )
 
-        villa_tab, cottage_tab = st.tabs([
-            T["villa"],
-            T["cottage"]
-        ])
+        villa_tab, cottage_tab = st.tabs([T["villa"], T["cottage"]])
 
         with villa_tab:
-            admin_gallery_manager(
-                "villa",
-                T["villa"] + " — " + T["gallery"]
-            )
+            admin_gallery_manager("villa", T["villa"] + " — " + T["gallery"])
 
         with cottage_tab:
-            admin_gallery_manager(
-                "cottage",
-                T["cottage"] + " — " + T["gallery"]
-            )
+            admin_gallery_manager("cottage", T["cottage"] + " — " + T["gallery"])
 
         st.divider()
 
@@ -1328,21 +1566,12 @@ elif page == "admin":
             else "Calendar Management"
         )
 
-        villa_calendar_tab, cottage_calendar_tab = st.tabs([
-            T["villa"],
-            T["cottage"]
-        ])
+        villa_calendar_tab, cottage_calendar_tab = st.tabs([T["villa"], T["cottage"]])
 
         with villa_calendar_tab:
-            show_admin_calendar(
-                "villa",
-                T["villa_calendar"]
-            )
+            show_admin_calendar("villa", T["villa_calendar"])
 
         with cottage_calendar_tab:
-            show_admin_calendar(
-                "cottage",
-                T["cottage_calendar"]
-            )
+            show_admin_calendar("cottage", T["cottage_calendar"])
 
         show_footer()
