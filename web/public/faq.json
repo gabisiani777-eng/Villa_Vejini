@@ -1,0 +1,350 @@
+{
+  "villa": {
+    "GE": [
+      [
+        "არის თუ არა ვილა და Wood Cabin ერთმანეთისგან იზოლირებული?",
+        "დიახ. ვილა და Wood Cabin ერთმანეთისგან სრულად იზოლირებულია. ორივეს აქვს დამოუკიდებელი შიდა და გარე სივრცე, რაც სტუმრებს პირადულობასა და მშვიდ დასვენებას უზრუნველყოფს."
+      ],
+      [
+        "სად მდებარეობს Villa Vejini?",
+        "Villa Vejini მდებარეობს მამკოდაში, ვეჯინის დასახლებაში, თბილისის ეროვნული პარკის მიმდებარედ."
+      ],
+      [
+        "რამდენად შორს არის ვილა თბილისიდან?",
+        "ვილა მდებარეობს თბილისის გლდანის მხრიდან გასასვლელიდან დაახლოებით 3 კილომეტრში."
+      ],
+      [
+        "რამდენ სტუმარზეა გათვლილი ვილა?",
+        "ვილა გათვლილია 6–7 სტუმარზე და ქირავდება მთლიანად, როგორც ერთი საცხოვრებელი."
+      ],
+      [
+        "რამდენი საძინებელი აქვს ვილას?",
+        "ვილას აქვს სამი საძინებელი. თითოეულ საძინებელს საკუთარი სააბაზანო აქვს."
+      ],
+      [
+        "აქვს თუ არა ვილას ჯაკუზი?",
+        "დიახ. ვილას აქვს პანორამული ჯაკუზი, საიდანაც მთებისა და დედაქალაქის ხედები იშლება."
+      ],
+      [
+        "არის თუ არა აუზი?",
+        "დიახ. ვილას აქვს გარე აუზი, რომლის ზომაა 9 x 4 მეტრი. აუზი ხელმისაწვდომია ზაფხულის სეზონზე."
+      ],
+      [
+        "არის თუ არა საუნა?",
+        "დიახ, ვილაში ხელმისაწვდომია საუნა."
+      ],
+      [
+        "აქვს თუ არა ვილას ბუხარი?",
+        "დიახ. ბუხარი არის მისაღებ ოთახში. ასევე არის გადახურული პავილიონი გარე ბუხრით."
+      ],
+      [
+        "არის თუ არა მწვადის მოსამზადებელი ადგილი?",
+        "დიახ, ვილას აქვს მწვადის მოსამზადებელი სივრცე."
+      ],
+      [
+        "აქვს თუ არა ვილას კერძო ეზო?",
+        "დიახ. ვილას აქვს ფართო კერძო ეზო."
+      ],
+      [
+        "ვისთვის არის ვილა შესაფერისი?",
+        "ვილა შესაფერისია ოჯახური დასვენებისთვის, მეგობრების ჯგუფისთვის და ბუნებაში მშვიდი დროის გასატარებლად."
+      ],
+      [
+        "შეუძლია თუ არა მცირე ჯგუფს ვილის დაჯავშნა?",
+        "2–4 სტუმრის შემთხვევაში შეგიძლიათ დაუკავშირდეთ მფლობელს ფასისა და პირობების შესათანხმებლად."
+      ],
+      [
+        "როგორ განისაზღვრება ვილის ფასი?",
+        "ფასი დამოკიდებულია სტუმრების რაოდენობასა და შერჩეულ თარიღებზე. ზუსტი ღირებულება გადაამოწმეთ დაჯავშნის პლატფორმებზე ან მფლობელთან."
+      ],
+      [
+        "რომელია Check-in და Check-out დრო?",
+        "Check-in შესაძლებელია 14:00 საათიდან, ხოლო Check-out უნდა შესრულდეს 12:00 საათამდე."
+      ],
+      [
+        "არის თუ არა Wi-Fi?",
+        "დიახ, ვილაში ხელმისაწვდომია Wi-Fi."
+      ],
+      [
+        "შედის თუ არა საუზმე ფასში?",
+        "საუზმე ფასში არ შედის. კვების საკითხის შეთანხმება შესაძლებელია მფლობელთან წინასწარ."
+      ],
+      [
+        "არის თუ არა ახლომახლო რესტორანი?",
+        "ახლომდებარე რესტორნების შესახებ დადასტურებული ინფორმაცია ამჟამად არ გვაქვს. კვების ვარიანტების გასარკვევად დაუკავშირდით მფლობელს."
+      ],
+      [
+        "შესაძლებელია თუ არა ღონისძიების ან დაბადების დღის გამართვა?",
+        "ღონისძიების ან დაბადების დღის გამართვის საკითხი წინასწარ უნდა შეათანხმოთ მფლობელთან."
+      ],
+      [
+        "შესაძლებელია თუ არა შინაური ცხოველების წამოყვანა?",
+        "შინაური ცხოველების მიღების პირობები წინასწარ უნდა შეათანხმოთ მფლობელთან."
+      ],
+      [
+        "როგორ შეიძლება ვილის დაჯავშნა?",
+        "ვილის დაჯავშნა შეგიძლიათ Booking.com-ის ან Airbnb-ის ბმულებით, ან უშუალოდ მფლობელთან დაკავშირების გზით."
+      ]
+    ],
+    "EN": [
+      [
+        "Are the Villa and Wood Cabin completely separate from each other?",
+        "Yes. The Villa and Wood Cabin are fully separate from each other. Each has its own indoor and outdoor spaces, providing privacy and a peaceful stay."
+      ],
+      [
+        "Where is Villa Vejini located?",
+        "Villa Vejini is located in Mamkoda, in the Vejini settlement, near Tbilisi National Park."
+      ],
+      [
+        "How far is the Villa from Tbilisi?",
+        "The Villa is approximately 3 km from the Tbilisi exit on the Gldani side."
+      ],
+      [
+        "How many guests can the Villa accommodate?",
+        "The Villa accommodates 6–7 guests and is rented as one entire property."
+      ],
+      [
+        "How many bedrooms does the Villa have?",
+        "The Villa has three bedrooms, each with its own private bathroom."
+      ],
+      [
+        "Does the Villa have a jacuzzi?",
+        "Yes. The Villa has a panoramic jacuzzi with views of the mountains and the capital."
+      ],
+      [
+        "Is there a swimming pool?",
+        "Yes. The Villa has an outdoor swimming pool measuring 9 x 4 metres. The pool is available during the summer season."
+      ],
+      [
+        "Is a sauna available?",
+        "Yes, a sauna is available at the Villa."
+      ],
+      [
+        "Does the Villa have a fireplace?",
+        "Yes. There is a fireplace in the living room, as well as a covered gazebo with an outdoor fireplace."
+      ],
+      [
+        "Is there a barbecue area?",
+        "Yes, the Villa has a barbecue area."
+      ],
+      [
+        "Does the Villa have a private yard?",
+        "Yes. The Villa has a spacious private yard."
+      ],
+      [
+        "Who is the Villa suitable for?",
+        "The Villa is suitable for family holidays, groups of friends and guests who want to relax in nature."
+      ],
+      [
+        "Can smaller groups book the Villa?",
+        "Groups of 2–4 guests can contact the owner to discuss the price and conditions."
+      ],
+      [
+        "How is the Villa price determined?",
+        "The price depends on the number of guests and the selected dates. Please check the booking platforms or contact the owner for the exact price."
+      ],
+      [
+        "What are the check-in and check-out times?",
+        "Check-in is from 2:00 PM, and check-out is by 12:00 PM."
+      ],
+      [
+        "Is Wi-Fi available?",
+        "Yes, Wi-Fi is available at the Villa."
+      ],
+      [
+        "Is breakfast included?",
+        "Breakfast is not included. Meals may be arranged with the owner in advance."
+      ],
+      [
+        "Are there any restaurants nearby?",
+        "We do not currently have confirmed information about nearby restaurants. Please contact the owner to discuss meal options."
+      ],
+      [
+        "Can we organize an event or birthday celebration?",
+        "Any event or birthday celebration must be discussed with the owner in advance."
+      ],
+      [
+        "Are pets allowed?",
+        "Pet policies and conditions must be discussed with the owner in advance."
+      ],
+      [
+        "How can I book the Villa?",
+        "You can book the Villa through the Booking.com or Airbnb links, or by contacting the owner directly."
+      ]
+    ]
+  },
+  "cabin": {
+    "GE": [
+      [
+        "არის თუ არა ვილა და Wood Cabin ერთმანეთისგან იზოლირებული?",
+        "დიახ. ვილა და Wood Cabin ერთმანეთისგან სრულად იზოლირებულია. ორივეს აქვს დამოუკიდებელი შიდა და გარე სივრცე, რაც სტუმრებს პირადულობასა და მშვიდ დასვენებას უზრუნველყოფს."
+      ],
+      [
+        "სად მდებარეობს Wood Cabin?",
+        "Wood Cabin მდებარეობს Villa Vejini-ის ტერიტორიაზე, მამკოდაში, ვეჯინის დასახლებაში, თბილისის ეროვნული პარკის მიმდებარედ."
+      ],
+      [
+        "რამდენ სტუმარზეა გათვლილი კოტეჯი?",
+        "კოტეჯი განკუთვნილია ორი სტუმრისთვის და განსაკუთრებით შესაფერისია წყვილებისთვის."
+      ],
+      [
+        "რამდენი საძინებელი აქვს კოტეჯს?",
+        "კოტეჯს აქვს ერთი მყუდრო საძინებელი."
+      ],
+      [
+        "აქვს თუ არა კოტეჯს ჯაკუზი?",
+        "დიახ. კოტეჯს აქვს შიდა ჯაკუზი და გარე კედრის ხის ჯაკუზი."
+      ],
+      [
+        "რა განსხვავებაა შიდა და გარე ჯაკუზებს შორის?",
+        "კოტეჯში არის ორი განსხვავებული ჯაკუზი: ერთი განთავსებულია შენობის შიგნით, მეორე კი გარეთ — კედრის ხის ჯაკუზის სახით."
+      ],
+      [
+        "არის თუ არა საუნა?",
+        "დიახ, კოტეჯის სტუმრებისთვის ხელმისაწვდომია საუნა."
+      ],
+      [
+        "აქვს თუ არა კოტეჯს ბუხარი?",
+        "დიახ, კოტეჯში არის ბუხარი."
+      ],
+      [
+        "აქვს თუ არა კოტეჯს კერძო ეზო?",
+        "დიახ. კოტეჯს აქვს საკუთარი, განმარტოებული ეზო."
+      ],
+      [
+        "არის თუ არა გარე დასასვენებელი სივრცე?",
+        "დიახ, კოტეჯს აქვს გარე დასასვენებელი სივრცე."
+      ],
+      [
+        "არის თუ არა მწვადის მოსამზადებელი ადგილი?",
+        "დიახ, კოტეჯს აქვს მწვადის მოსამზადებელი ადგილი."
+      ],
+      [
+        "ვისთვის არის კოტეჯი შესაფერისი?",
+        "კოტეჯი განსაკუთრებით შესაფერისია წყვილებისთვის, რომანტიკული დასვენებისა და ბუნებაში მშვიდი დროის გასატარებლად."
+      ],
+      [
+        "შესაძლებელია თუ არა ორზე მეტი სტუმრის განთავსება?",
+        "კოტეჯი გათვლილია ორ სტუმარზე. დამატებითი სტუმრების განთავსების პირობები წინასწარ უნდა დააზუსტოთ მფლობელთან."
+      ],
+      [
+        "როგორ განისაზღვრება კოტეჯის ფასი?",
+        "ფასი დამოკიდებულია შერჩეულ თარიღებზე. ზუსტი ღირებულება გადაამოწმეთ დაჯავშნის პლატფორმებზე ან მფლობელთან."
+      ],
+      [
+        "რომელია Check-in და Check-out დრო?",
+        "Check-in შესაძლებელია 14:00 საათიდან, ხოლო Check-out უნდა შესრულდეს 12:00 საათამდე."
+      ],
+      [
+        "არის თუ არა Wi-Fi?",
+        "დიახ, კოტეჯში ხელმისაწვდომია Wi-Fi."
+      ],
+      [
+        "შედის თუ არა საუზმე ფასში?",
+        "საუზმე ფასში არ შედის. კვების საკითხის შეთანხმება შესაძლებელია მფლობელთან წინასწარ."
+      ],
+      [
+        "არის თუ არა ახლომახლო რესტორანი?",
+        "ახლომდებარე რესტორნების შესახებ დადასტურებული ინფორმაცია ამჟამად არ გვაქვს. კვების ვარიანტების გასარკვევად დაუკავშირდით მფლობელს."
+      ],
+      [
+        "შესაძლებელია თუ არა შინაური ცხოველების წამოყვანა?",
+        "შინაური ცხოველების მიღების პირობები წინასწარ უნდა შეათანხმოთ მფლობელთან."
+      ],
+      [
+        "როგორ შეიძლება კოტეჯის დაჯავშნა?",
+        "კოტეჯის დაჯავშნა შეგიძლიათ Booking.com-ის ან Airbnb-ის ბმულებით, ან უშუალოდ მფლობელთან დაკავშირების გზით."
+      ],
+      [
+        "როგორ შევამოწმო კოტეჯის თავისუფალი თარიღები?",
+        "თავისუფალი თარიღების შესამოწმებლად გამოიყენეთ Booking.com-ის ან Airbnb-ის ბმულები, ან დაუკავშირდით მფლობელს."
+      ]
+    ],
+    "EN": [
+      [
+        "Are the Villa and Wood Cabin completely separate from each other?",
+        "Yes. The Villa and Wood Cabin are fully separate from each other. Each has its own indoor and outdoor spaces, providing privacy and a peaceful stay."
+      ],
+      [
+        "Where is the Wood Cabin located?",
+        "The Wood Cabin is located on the Villa Vejini property in Mamkoda, in the Vejini settlement, near Tbilisi National Park."
+      ],
+      [
+        "How many guests can the cabin accommodate?",
+        "The cabin is designed for two guests and is especially suitable for couples."
+      ],
+      [
+        "How many bedrooms does the cabin have?",
+        "The cabin has one cozy bedroom."
+      ],
+      [
+        "Does the cabin have a jacuzzi?",
+        "Yes. The cabin has an indoor jacuzzi and an outdoor cedar wood jacuzzi."
+      ],
+      [
+        "What is the difference between the indoor and outdoor jacuzzis?",
+        "The cabin has two separate jacuzzis: one indoors and another outdoors, in the form of a cedar wood jacuzzi."
+      ],
+      [
+        "Is a sauna available?",
+        "Yes, a sauna is available to guests staying in the cabin."
+      ],
+      [
+        "Does the cabin have a fireplace?",
+        "Yes, the cabin has a fireplace."
+      ],
+      [
+        "Does the cabin have a private yard?",
+        "Yes. The cabin has its own secluded private yard."
+      ],
+      [
+        "Is there an outdoor seating area?",
+        "Yes, the cabin has an outdoor seating area."
+      ],
+      [
+        "Is there a barbecue area?",
+        "Yes, the cabin has a barbecue area."
+      ],
+      [
+        "Who is the cabin suitable for?",
+        "The cabin is especially suitable for couples, romantic getaways and peaceful stays surrounded by nature."
+      ],
+      [
+        "Can more than two guests stay in the cabin?",
+        "The cabin is designed for two guests. Please check with the owner in advance about any possibility of additional guests."
+      ],
+      [
+        "How is the cabin price determined?",
+        "The price depends on the selected dates. Please check the booking platforms or contact the owner for the exact price."
+      ],
+      [
+        "What are the check-in and check-out times?",
+        "Check-in is from 2:00 PM, and check-out is by 12:00 PM."
+      ],
+      [
+        "Is Wi-Fi available?",
+        "Yes, Wi-Fi is available in the cabin."
+      ],
+      [
+        "Is breakfast included?",
+        "Breakfast is not included. Meals may be arranged with the owner in advance."
+      ],
+      [
+        "Are there any restaurants nearby?",
+        "We do not currently have confirmed information about nearby restaurants. Please contact the owner to discuss meal options."
+      ],
+      [
+        "Are pets allowed?",
+        "Pet policies and conditions must be discussed with the owner in advance."
+      ],
+      [
+        "How can I book the cabin?",
+        "You can book the cabin through the Booking.com or Airbnb links, or by contacting the owner directly."
+      ],
+      [
+        "How can I check the cabin's availability?",
+        "To check available dates, use the Booking.com or Airbnb links, or contact the owner directly."
+      ]
+    ]
+  }
+}

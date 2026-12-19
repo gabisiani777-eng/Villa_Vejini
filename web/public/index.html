@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="ka">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Villa Vejini — ვილა და ხის კოტეჯი თბილისთან ახლოს</title>
+<meta name="description" content="Villa Vejini — ვილა აუზით, ჯაკუზით და საუნით, და მყუდრო ხის კოტეჯი წყვილებისთვის. მამკოდა, თბილისის ეროვნული პარკის მახლობლად. Villa with pool, jacuzzi and sauna near Tbilisi.">
+<meta name="theme-color" content="#263d32">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Villa Vejini">
+<meta property="og:description" content="ვილა და ხის კოტეჯი ბუნებაში, თბილისიდან რამდენიმე წუთში · Villa & Wood Cabin in nature, minutes from Tbilisi">
+<meta property="og:image" content="/api/cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&family=Noto+Sans+Georgian:wght@400;500;600;700&family=Noto+Serif+Georgian:wght@500;600&family=Playfair+Display:wght@500;600&display=swap">
+<link rel="stylesheet" href="styles.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='32' fill='%23263d32'/%3E%3Cpath d='M14 44 28 22l8 12 5-7 9 17z' fill='%23f6f1ea'/%3E%3C/svg%3E">
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="#/" id="brand"><span>Villa Vejini</span></a>
+    <nav class="nav">
+      <a href="#/villa" data-nav="villa" class="hide-sm"></a>
+      <a href="#/cabin" data-nav="cabin" class="hide-sm"></a>
+      <div class="lang" role="group" aria-label="Language">
+        <button type="button" data-lang="GE">ქარ</button>
+        <button type="button" data-lang="EN">ENG</button>
+      </div>
+    </nav>
+  </div>
+</header>
+
+<main id="app"></main>
+
+<footer>
+  <div class="wrap">
+    <div>
+      <div class="brand"><span>Villa Vejini</span></div>
+      <small id="foot-place"></small>
+    </div>
+    <div id="foot-links"></div>
+  </div>
+</footer>
+
+<div class="sticky" id="sticky"></div>
+
+<div class="lightbox" id="lightbox" aria-modal="true" role="dialog">
+  <button class="x" type="button" aria-label="Close">✕</button>
+  <button class="prev" type="button" aria-label="Previous">‹</button>
+  <img alt="">
+  <button class="next" type="button" aria-label="Next">›</button>
+  <div class="n"></div>
+</div>
+
+<script src="app.js" defer></script>
+</body>
+</html>
